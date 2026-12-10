@@ -1,8 +1,33 @@
+from collections import OrderedDict
+from threading import Lock
+
 from app.errors import Conflict, Missing
-from app.inventory import change_number, rows_at_head, snapshot_digest
+from app.inventory import change_number, raw_digest, rows_at_head, snapshot_digest
 from app.jsoncodec import dump, integer, load
 from app.policies import get
 from app.postings import build
+
+# Published documents are immutable for a given generation, so parsed snapshots
+# can be reused between requests. The stored checksum is still re-verified from
+# the raw text on every read, which keeps storage-divergence detection intact.
+_PARSED = OrderedDict()
+_PARSED_LOCK = Lock()
+_PARSED_LIMIT = 16
+
+
+def _parsed_snapshot(generation, checksum, raw):
+    with _PARSED_LOCK:
+        cached = _PARSED.get((generation, checksum))
+        if cached is not None:
+            _PARSED.move_to_end((generation, checksum))
+            return cached
+    rows = [(key, sequence, load(body)) for key, sequence, body in raw]
+    with _PARSED_LOCK:
+        _PARSED[(generation, checksum)] = rows
+        _PARSED.move_to_end((generation, checksum))
+        while len(_PARSED) > _PARSED_LIMIT:
+            _PARSED.popitem(last=False)
+    return rows
 
 
 def active(db):
@@ -37,10 +62,28 @@ def materialized(db, generation):
 
 
 def checked_snapshot(db, release):
-    rows = materialized(db, release["generation"])
-    if snapshot_digest(rows) != release["checksum"]:
+    generation = release["generation"]
+    raw = [(row["document_id"], row["sequence"], row["body"]) for row in db.execute(
+        "SELECT document_id,sequence,body FROM release_documents WHERE generation=? ORDER BY document_id",
+        (generation,))]
+    if raw_digest(raw) != release["checksum"]:
         raise Conflict("Published snapshot does not match its checksum")
-    return rows
+    return _parsed_snapshot(generation, release["checksum"], raw)
+
+
+def released_document(db, generation, document_id):
+    # Read one member of a released snapshot, verifying that the stored row has
+    # not diverged from the signed checksum before trusting it.
+    release = get_release(db, generation)
+    raw = [(row["document_id"], row["sequence"], row["body"]) for row in db.execute(
+        "SELECT document_id,sequence,body FROM release_documents WHERE generation=? ORDER BY document_id",
+        (generation,))]
+    if raw_digest(raw) != release["checksum"]:
+        raise Conflict("Published snapshot does not match its checksum")
+    for key, _sequence, body in raw:
+        if key == document_id:
+            return load(body)
+    return None
 
 
 def publish(db, revision, expected, actor, reason="publish", target=None):

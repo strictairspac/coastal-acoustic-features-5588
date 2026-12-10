@@ -30,12 +30,16 @@ def _response_counts(db, generation, exposures):
     responders = defaultdict(set)
     counts = Counter()
     rows = db.execute(
-        "SELECT impression,item,event FROM responses JOIN impressions ON impressions.id=responses.impression "
+        "SELECT impression,item,event,counted FROM responses JOIN impressions ON impressions.id=responses.impression "
         "WHERE impressions.generation=? ORDER BY impression,item,event", (generation,))
     for row in rows:
         key, item, event = row["impression"], row["item"], row["event"]
         if event not in feedback.EVENTS or item not in exposures[key]:
             raise _invalid(generation)
+        if not row["counted"]:
+            # A selection kept open for a not-yet-signed remeasurement stays
+            # visible but does not inflate the booked attendance.
+            continue
         responders[event].add(key)
         counts[event] += 1
     return counts, responders

@@ -18,7 +18,7 @@ def evaluate(query, records, policy, context):
             vector = Acoustic.decode(row, policy)
             if vector.band != tuple(band):
                 raise ValueError("测量频带与策展频带不一致")
-            if vector.coverage < min_coverage:
+            if not vector.meets(min_coverage):
                 raise ValueError("有效声段覆盖不足")
             level = vector.level_db()
             candidates.append((abs(level - target), -vector.coverage, {"id": row["id"], "source_schema": vector.feature_source,

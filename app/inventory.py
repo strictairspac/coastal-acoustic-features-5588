@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import hashlib
 import re
 
 from app.errors import BusinessError
@@ -71,3 +72,11 @@ def change_number(db):
 
 def snapshot_digest(records):
     return digest([[key, sequence, body] for key, sequence, body in records])
+
+
+def raw_digest(rows):
+    # Hash the stored JSON text directly so a published snapshot can be
+    # integrity-checked without paying to parse every document first.
+    payload = "[" + ",".join(
+        f"[{dump(key)},{sequence},{body}]" for key, sequence, body in rows) + "]"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()

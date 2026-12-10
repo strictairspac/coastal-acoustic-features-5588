@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS responses (
     impression TEXT NOT NULL REFERENCES impressions(id) ON DELETE CASCADE,
     item TEXT NOT NULL,
     event TEXT NOT NULL,
+    counted INTEGER NOT NULL DEFAULT 1 CHECK(counted IN (0,1)),
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (impression, item, event)
 );

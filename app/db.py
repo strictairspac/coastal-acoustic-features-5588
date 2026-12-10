@@ -23,10 +23,14 @@ class Store:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version > VERSION:
                 raise Unavailable("Database was written by a newer version")
+            for statement in SCHEMA.split(";"):
+                if statement.strip():
+                    db.execute(statement)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(responses)")}
+            if "counted" not in columns:
+                db.execute("ALTER TABLE responses ADD COLUMN counted INTEGER NOT NULL DEFAULT 1 "
+                           "CHECK(counted IN (0,1))")
             if version != VERSION:
-                for statement in SCHEMA.split(";"):
-                    if statement.strip():
-                        db.execute(statement)
                 db.execute(f"PRAGMA user_version={VERSION}")
 
     @contextmanager
